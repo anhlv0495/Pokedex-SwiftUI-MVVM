@@ -1,0 +1,6 @@
+framework module Pods_Pokedex_MVVMTests {
+  umbrella header "Pods-Pokedex MVVMTests-umbrella.h"
+
+  export *
+  module * { export * }
+}
