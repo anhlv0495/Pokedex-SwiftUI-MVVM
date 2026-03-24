@@ -17,95 +17,203 @@ struct PokedexView: View {
     
     var body: some View {
         NavigationStack {
-            ZStack {
-                Color(.systemGroupedBackground)
-                    .ignoresSafeArea()
-                
-                VStack(spacing: 12) {
-                    // Search bar
+            VStack(spacing: 0) {
+                // Custom Header
+                VStack(spacing: 16) {
                     HStack {
-                        Image(systemName: "magnifyingglass")
-                        TextField("Search Pokémon by name or #id", text: $viewModel.searchText)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled(true)
-                    }
-                    .padding(10)
-                    .background(Color.white)
-                    .clipShape(Capsule())
-                    .shadow(radius: 2, x: 0, y: 1)
-                    .padding(.horizontal)
-                    .padding(.top, 8)
-                    
-                    if viewModel.isLoading && viewModel.pokemons.isEmpty {
+                        Text("Pokédex")
+                            .font(.system(size: 34, weight: .bold, design: .rounded))
                         Spacer()
-                        ProgressView("Loading Pokédex…")
-                        Spacer()
-                    } else if let error = viewModel.errorMessage, viewModel.pokemons.isEmpty {
-                        Spacer()
-                        VStack(spacing: 8) {
-                            Text("Có lỗi xảy ra")
-                                .font(.headline)
-                            Text(error)
-                                .font(.caption)
-                                .multilineTextAlignment(.center)
-                            Button("Thử lại") {
-                                viewModel.loadInitial()
-                            }
-                            .padding(.top, 8)
-                        }
-                        .padding()
-                        Spacer()
-                    } else {
-                        ScrollView {
-                            LazyVGrid(columns: columns, spacing: 22) {
-                                ForEach(viewModel.filteredPokemons) { pokemon in
-                                    NavigationLink {
-                                        PokemonDetailView(basicInfo: pokemon)
-                                    } label: {
-                                        PokemonCardView(pokemon: pokemon)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .onAppear {
-                                        viewModel.loadMoreIfNeeded(currentItem: pokemon)
+                        
+                        Menu {
+                            ForEach(PokedexViewModel.SortOption.allCases, id: \.self) { option in
+                                Button {
+                                    viewModel.sortOption = option
+                                } label: {
+                                    HStack {
+                                        Text(option.rawValue)
+                                        if viewModel.sortOption == option {
+                                            Image(systemName: "checkmark")
+                                        }
                                     }
                                 }
                             }
-                            .padding(.horizontal)
-                            .padding(.top, 4)
-                            
-                            if viewModel.isLoadingMore {
-                                ProgressView("Loading more…")
-                                    .padding(.vertical, 16)
+                        } label: {
+                            Image(systemName: "arrow.up.arrow.down")
+                                .font(.title3)
+                                .foregroundColor(.primary)
+                                .padding(10)
+                                .background(Color.white)
+                                .clipShape(Circle())
+                                .shadow(radius: 2)
+                        }
+                        
+                        Button {
+                            HapticManager.shared.impact(style: .light)
+                            withAnimation(.spring()) {
+                                viewModel.onlyShowFavorites.toggle()
                             }
-                            
-                            if let error = viewModel.errorMessage {
-                                Text("Error: \(error)")
-                                    .font(.caption)
-                                    .foregroundColor(.red)
-                                    .padding()
+                        } label: {
+                            Image(systemName: viewModel.onlyShowFavorites ? "heart.fill" : "heart")
+                                .font(.title3)
+                                .foregroundColor(viewModel.onlyShowFavorites ? .red : .primary)
+                                .padding(10)
+                                .background(Color.white)
+                                .clipShape(Circle())
+                                .shadow(radius: 2)
+                        }
+                        
+                        Menu {
+                            NavigationLink(destination: TeamView()) {
+                                Label("Team Builder", systemImage: "person.3.fill")
                             }
+                            NavigationLink(destination: TypeMatchupView()) {
+                                Label("Matchup Lab", systemImage: "bolt.shield.fill")
+                            }
+                            NavigationLink(destination: CompareView()) {
+                                Label("Comparison Lab", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right.fill")
+                            }
+                        } label: {
+                            Image(systemName: "flask.fill")
+                                .font(.title3)
+                                .foregroundColor(.primary)
+                                .padding(10)
+                                .background(Color.white)
+                                .clipShape(Circle())
+                                .shadow(radius: 2)
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.top, 8)
+                    
+                    // Search Bar
+                    HStack {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundColor(.secondary)
+                        TextField("Search Pokémon...", text: $viewModel.searchText)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled(true)
+                    }
+                    .padding(12)
+                    .background(Color(.systemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .shadow(color: .black.opacity(0.05), radius: 5, x: 0, y: 2)
+                    .padding(.horizontal)
+                }
+                .padding(.bottom, 16)
+                .background(Color(.systemGroupedBackground))
+                
+                // Type Filter Bar
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        Button {
+                            viewModel.selectedType = nil
+                        } label: {
+                            Text("All")
+                                .font(.subheadline.bold())
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .background(viewModel.selectedType == nil ? Color.primary : Color.white)
+                                .foregroundColor(viewModel.selectedType == nil ? Color(.systemBackground) : .primary)
+                                .clipShape(Capsule())
+                                .shadow(radius: 1)
+                        }
+                        
+                        ForEach(PokemonType.allCases) { type in
+                            Button {
+                                if viewModel.selectedType == type {
+                                    viewModel.selectedType = nil
+                                } else {
+                                    viewModel.selectedType = type
+                                }
+                            } label: {
+                                Text(type.rawValue.capitalized)
+                                    .font(.subheadline.bold())
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 8)
+                                    .background(viewModel.selectedType == type ? type.color : Color.white)
+                                    .foregroundColor(viewModel.selectedType == type ? .white : .primary)
+                                    .clipShape(Capsule())
+                                    .shadow(radius: 1)
+                            }
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+                }
+                .background(Color(.systemGroupedBackground))
+                
+                if viewModel.isLoading && viewModel.pokemons.isEmpty {
+                    Spacer()
+                    ProgressView()
+                        .scaleEffect(1.5)
+                    Text("Searching for Pokémon...")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .padding(.top)
+                    Spacer()
+                } else if let error = viewModel.errorMessage, viewModel.pokemons.isEmpty {
+                    Spacer()
+                    VStack(spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.largeTitle)
+                            .foregroundColor(.orange)
+                        Text("Connection Error")
+                            .font(.headline)
+                        Text(error)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button("Retry") {
+                            viewModel.loadInitial()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .clipShape(Capsule())
+                    }
+                    .padding()
+                    Spacer()
+                } else {
+                    ScrollView {
+                        LazyVGrid(columns: columns, spacing: 16) {
+                            ForEach(viewModel.filteredPokemons) { pokemon in
+                                NavigationLink {
+                                    PokemonDetailView(basicInfo: pokemon)
+                                } label: {
+                                    PokemonCardView(pokemon: pokemon)
+                                }
+                                .buttonStyle(.plain)
+                                .onAppear {
+                                    viewModel.loadMoreIfNeeded(currentItem: pokemon)
+                                }
+                            }
+                        }
+                        .padding()
+                        
+                        if viewModel.isLoadingMore {
+                            ProgressView()
+                                .padding(.vertical)
+                        }
+                    }
+                    .refreshable {
+                        viewModel.loadInitial()
+                    }
+                }
+            }
+            .background(Color(.systemGroupedBackground))
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 12) {
+                        NavigationLink(destination: QuizView()) {
+                            Image(systemName: "questionmark.circle.fill")
+                                .font(.title3)
+                        }
+                        NavigationLink(destination: FastFindView()) {
+                            Image(systemName: "bolt.circle.fill")
+                                .font(.title3)
                         }
                     }
                 }
             }
-            .navigationTitle("Pokédex")
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                        HStack {
-                            NavigationLink {
-                                QuizView()           // nếu bạn đã làm quiz
-                            } label: {
-                                Image(systemName: "questionmark.circle")
-                            }
-
-                            NavigationLink {
-                                FastFindView()       // màn Catch ’em Fast mới
-                            } label: {
-                                Image(systemName: "bolt.fill")
-                            }
-                        }
-                    }
-                        }
         }
         .onAppear {
             if viewModel.pokemons.isEmpty {

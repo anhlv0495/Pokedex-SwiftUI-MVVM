@@ -23,163 +23,141 @@ struct FastFindView: View {
         GridItem(.flexible(), spacing: 8)
     ]
     
+    private var gameBackground: some View {
+        ZStack {
+            Color(.systemGroupedBackground).ignoresSafeArea()
+            Circle()
+                .fill(Color.blue.opacity(0.15))
+                .frame(width: 300, height: 300)
+                .blur(radius: 60)
+                .offset(x: -100, y: -200)
+            Circle()
+                .fill(Color.purple.opacity(0.1))
+                .frame(width: 250, height: 250)
+                .blur(radius: 50)
+                .offset(x: 150, y: 300)
+        }
+    }
+    
     var body: some View {
         ZStack {
-            Color(.systemGroupedBackground)
-                .ignoresSafeArea()
+            gameBackground
             
             if viewModel.isLoading {
-                ProgressView("Đang tải dữ liệu Pokémon…")
-            } else if let error = viewModel.errorMessage,
-                      viewModel.currentQuestion == nil {
-                VStack(spacing: 8) {
-                    Text("Có lỗi xảy ra")
-                        .font(.headline)
-                    Text(error)
-                        .font(.caption)
-                        .multilineTextAlignment(.center)
-                    Button("Thử lại") {
-                        viewModel.startGame()
-                    }
-                    .padding(.top, 8)
-                }
-                .padding()
+                ProgressView()
+                    .scaleEffect(1.5)
             } else if viewModel.isGameOver {
                 gameOverView
             } else if let question = viewModel.currentQuestion {
                 mainGameView(question)
-            } else {
-                Text("Không có câu hỏi.")
-                    .foregroundColor(.secondary)
             }
         }
         .navigationTitle("Catch ’em Fast")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            viewModel.startGame()
-        }
-        .onReceive(timer) { _ in
-            viewModel.tick()
-        }
+        .onAppear { viewModel.startGame() }
+        .onReceive(timer) { _ in viewModel.tick() }
     }
     
-    // MARK: - Main game UI
-    
     private func mainGameView(_ question: FastFindQuestion) -> some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 24) {
             headerView(target: question.target)
                 .padding(.horizontal)
-                .padding(.top, 8)
             
-            if let feedback = viewModel.feedbackText {
-                Text(feedback)
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-            }
-            
-          
-            
-            LazyVGrid(columns: columns, spacing: 10) {
+            LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(question.options, id: \.id) { pokemon in
                     pokemonCell(pokemon)
                 }
             }
             .padding(.horizontal)
             
-            Spacer(minLength: 0)
+            Spacer()
         }
+        .padding(.top)
     }
     
     private func headerView(target: PokemonListItem) -> some View {
-        VStack(spacing: 8) {
-            HStack {
-                Text("Điểm: \(viewModel.score)")
-                    .font(.headline)
-                Spacer()
-                HStack(spacing: 4) {
-                    ForEach(0..<viewModel.lives, id: \.self) { _ in
-                        Image(systemName: "heart.fill")
-                            .foregroundColor(.red)
+        GlassmorphicView {
+            VStack(spacing: 16) {
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text("Score")
+                            .font(.caption.bold())
+                            .foregroundColor(.secondary)
+                        Text("\(viewModel.score)")
+                            .font(.title3.bold())
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing) {
+                        Text("Time")
+                            .font(.caption.bold())
+                            .foregroundColor(.secondary)
+                        Text("\(viewModel.remainingTime)s")
+                            .font(.title3.monospacedDigit().bold())
+                            .foregroundColor(viewModel.remainingTime < 5 ? .red : .primary)
                     }
                 }
-                Spacer()
-                Text("⏱ \(viewModel.remainingTime)s")
-                    .font(.headline)
+                
+                Divider()
+                
+                VStack(spacing: 4) {
+                    Text("Find Pokémon:")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                    Text(target.displayName)
+                        .font(.title2.bold())
+                        .foregroundColor(.primary)
+                }
             }
-            
-            VStack(spacing: 4) {
-                Text("Hãy tìm Pokémon:")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                Text(target.displayName)
-                    .font(.title3.bold())
-            }
+            .padding()
         }
     }
     
     private func pokemonCell(_ pokemon: PokemonListItem) -> some View {
         Button {
-            viewModel.choose(pokemon)
-        } label: {
-            VStack(spacing: 4) {
-                AsyncImage(url: pokemon.imageUrl) { phase in
-                    switch phase {
-                    case .empty:
-                        ProgressView()
-                            .frame(width: 70, height: 70)
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 70, height: 70)
-                    case .failure:
-                        Image(systemName: "questionmark.circle")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 50, height: 50)
-                            .foregroundColor(.secondary)
-                    @unknown default:
-                        EmptyView()
-                    }
-                }
-                
-               
+            withAnimation(.spring()) {
+                viewModel.choose(pokemon)
             }
-            .padding(8)
-            .frame(maxWidth: .infinity)
-            .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .shadow(radius: 2, x: 0, y: 1)
+        } label: {
+            GlassmorphicView(cornerRadius: 16) {
+                AsyncImage(url: pokemon.imageUrl) { img in
+                    img.resizable().scaledToFit()
+                } placeholder: {
+                    ProgressView()
+                }
+                .frame(width: 80, height: 80)
+                .padding(8)
+            }
         }
         .buttonStyle(.plain)
     }
     
-    // MARK: - Game Over UI
-    
     private var gameOverView: some View {
-        VStack(spacing: 16) {
-            Text("Game Over")
-                .font(.largeTitle.bold())
-            Text("Điểm của bạn: \(viewModel.score)")
-                .font(.headline)
-            
-            Text("Bạn có thể luyện thêm để phản xạ nhanh hơn 😉")
-                .font(.subheadline)
-                .multilineTextAlignment(.center)
+        GlassmorphicView {
+            VStack(spacing: 24) {
+                Text("Game Over")
+                    .font(.system(size: 40, weight: .black, design: .rounded))
+                
+                VStack(spacing: 8) {
+                    Text("Your final score")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                    Text("\(viewModel.score)")
+                        .font(.system(size: 60, weight: .bold, design: .rounded))
+                }
+                
+                Button {
+                    viewModel.restart()
+                } label: {
+                    Text("Play Again")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(Color.blue)
+                        .clipShape(Capsule())
+                }
                 .padding(.horizontal)
-            
-            Button {
-                viewModel.restart()
-            } label: {
-                Text("Chơi lại")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .background(Color.blue)
-                    .foregroundColor(.white)
-                    .clipShape(Capsule())
             }
-            .padding(.horizontal)
+            .padding(40)
         }
         .padding()
     }

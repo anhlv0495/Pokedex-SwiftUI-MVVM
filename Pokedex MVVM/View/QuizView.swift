@@ -12,82 +12,50 @@ struct QuizView: View {
     
     var body: some View {
         ZStack {
-            Color(.systemGroupedBackground)
+            LinearGradient(colors: [Color.orange.opacity(0.1), Color.yellow.opacity(0.05)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 .ignoresSafeArea()
             
             if viewModel.isLoading {
-                ProgressView("Loading quiz…")
-            } else if let error = viewModel.errorMessage, viewModel.currentQuestion == nil {
-                VStack(spacing: 8) {
-                    Text("Có lỗi xảy ra")
-                        .font(.headline)
-                    Text(error)
-                        .font(.caption)
-                        .multilineTextAlignment(.center)
-                    Button("Thử lại") {
-                        viewModel.start()
-                    }
-                    .padding(.top, 8)
-                }
-                .padding()
+                ProgressView()
+                    .scaleEffect(1.5)
             } else if viewModel.isFinished {
                 resultView
             } else if let question = viewModel.currentQuestion {
                 questionView(question)
-            } else {
-                Text("Không có câu hỏi.")
-                    .foregroundColor(.secondary)
             }
         }
-        .navigationTitle("Quiz")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            viewModel.start()
-        }
+        .navigationTitle("Who's that Pokémon?")
+        .onAppear { viewModel.start() }
     }
     
-    // MARK: - Question UI
-    
     private func questionView(_ question: QuizQuestion) -> some View {
-        VStack(spacing: 16) {
-            // header: điểm + số câu
+        VStack(spacing: 24) {
             HStack {
                 Text("Score: \(viewModel.score)")
                     .font(.headline)
                 Spacer()
                 Text("Q \(viewModel.questionIndex + 1)/\(viewModel.totalQuestions)")
-                    .font(.subheadline)
+                    .font(.subheadline.bold())
                     .foregroundColor(.secondary)
             }
             .padding(.horizontal)
-            .padding(.top)
             
-            Spacer(minLength: 0)
-            
-            Text("Who is this Pokémon?")
-                .font(.title3.bold())
-            
-            AsyncImage(url: question.correct.imageUrl) { phase in
-                switch phase {
-                case .empty:
-                    ProgressView()
-                        .frame(width: 160, height: 160)
-                case .success(let image):
-                    image
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 160, height: 160)
-                case .failure:
-                    Image(systemName: "questionmark.circle")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 120, height: 120)
-                        .foregroundColor(.secondary)
-                @unknown default:
-                    EmptyView()
+            GlassmorphicView {
+                AsyncImage(url: question.correct.imageUrl) { phase in
+                    if let image = phase.image {
+                        image
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 200, height: 200)
+                            .brightness(viewModel.selectedOptionID == nil ? -1 : 0) // Silhouette effect
+                            .animation(.spring(), value: viewModel.selectedOptionID)
+                    } else {
+                        ProgressView().frame(width: 200, height: 200)
+                    }
                 }
+                .padding(30)
             }
-            .padding(.vertical, 8)
+            .padding(.horizontal)
             
             VStack(spacing: 12) {
                 ForEach(question.options, id: \.id) { option in
@@ -96,31 +64,25 @@ struct QuizView: View {
             }
             .padding(.horizontal)
             
-            if let last = viewModel.lastAnswerCorrect {
-                Text(last ? "Correct! 🎉" : "Oops, that's not right.")
-                    .font(.subheadline)
-                    .foregroundColor(last ? .green : .red)
-                    .padding(.top, 4)
+            if viewModel.selectedOptionID != nil {
+                Button {
+                    viewModel.nextQuestion()
+                } label: {
+                    Text(viewModel.questionIndex + 1 >= viewModel.totalQuestions ? "Show Result" : "Next Pokémon")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(Color.blue)
+                        .clipShape(Capsule())
+                }
+                .padding(.horizontal)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             
-            Button(action: {
-                viewModel.nextQuestion()
-            }) {
-                Text(viewModel.questionIndex + 1 >= viewModel.totalQuestions ? "Finish" : "Next")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .background(Color.blue)
-                    .foregroundColor(.white)
-                    .clipShape(Capsule())
-            }
-            .disabled(viewModel.selectedOptionID == nil && !viewModel.isFinished)
-            .opacity(viewModel.selectedOptionID == nil && !viewModel.isFinished ? 0.5 : 1.0)
-            .padding(.horizontal)
-            .padding(.bottom)
-            
-            Spacer(minLength: 0)
+            Spacer()
         }
+        .padding(.top)
     }
     
     private func answerButton(option: PokemonListItem, correctID: Int) -> some View {
@@ -129,83 +91,76 @@ struct QuizView: View {
         let isCorrect = option.id == correctID
         
         return Button {
-            viewModel.selectOption(option)
+            withAnimation(.spring()) {
+                viewModel.selectOption(option)
+            }
         } label: {
             HStack {
                 Text(option.displayName)
-                    .font(.body)
+                    .font(.body.bold())
                 Spacer()
+                if hasAnswered {
+                    Image(systemName: isCorrect ? "checkmark.circle.fill" : (isSelected ? "xmark.circle.fill" : ""))
+                        .foregroundColor(isCorrect ? .green : .red)
+                }
             }
             .padding()
-            .background(backgroundColorForOption(isSelected: isSelected,
-                                                 isCorrect: isCorrect,
-                                                 hasAnswered: hasAnswered))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(borderColorForOption(isSelected: isSelected,
-                                                 isCorrect: isCorrect,
-                                                 hasAnswered: hasAnswered),
-                            lineWidth: isSelected ? 2 : 1)
+            .background(
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(hasAnswered ? (isCorrect ? Color.green.opacity(0.2) : (isSelected ? Color.red.opacity(0.2) : Color.white.opacity(0.5))) : Color.white.opacity(0.8))
             )
-            .foregroundColor(.primary)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(hasAnswered ? (isCorrect ? Color.green : (isSelected ? Color.red : Color.clear)) : (isSelected ? Color.blue : Color.gray.opacity(0.2)), lineWidth: 2)
+            )
         }
-        .disabled(hasAnswered) // trả lời rồi thì khoá các nút
+        .buttonStyle(.plain)
+        .disabled(hasAnswered)
     }
-    
-    private func backgroundColorForOption(isSelected: Bool,
-                                          isCorrect: Bool,
-                                          hasAnswered: Bool) -> Color {
-        if hasAnswered {
-            if isCorrect {
-                return Color.green.opacity(0.25)
-            } else if isSelected {
-                return Color.red.opacity(0.25)
-            }
-        }
-        return Color.white
-    }
-    
-    private func borderColorForOption(isSelected: Bool,
-                                      isCorrect: Bool,
-                                      hasAnswered: Bool) -> Color {
-        if hasAnswered {
-            if isCorrect {
-                return .green
-            } else if isSelected {
-                return .red
-            }
-        }
-        return isSelected ? .blue : Color.gray.opacity(0.3)
-    }
-    
-    // MARK: - Result UI
     
     private var resultView: some View {
-        VStack(spacing: 16) {
-            Text("Quiz Finished")
-                .font(.title.bold())
-            Text("Your score: \(viewModel.score) / \(viewModel.totalQuestions)")
-                .font(.headline)
-            
-            if viewModel.score == viewModel.totalQuestions {
-                Text("Perfect! You’re a true Pokémon Master 🔥")
-            } else if viewModel.score > viewModel.totalQuestions / 2 {
-                Text("Nice! You know your Pokémon pretty well 😄")
-            } else {
-                Text("Not bad! Keep training and try again 💪")
+        GlassmorphicView {
+            VStack(spacing: 32) {
+                Text("Quiz Results")
+                    .font(.system(size: 34, weight: .black, design: .rounded))
+                
+                ZStack {
+                    Circle()
+                        .stroke(Color.gray.opacity(0.2), lineWidth: 20)
+                        .frame(width: 150, height: 150)
+                    
+                    Circle()
+                        .trim(from: 0, to: CGFloat(viewModel.score) / CGFloat(viewModel.totalQuestions))
+                        .stroke(AngularGradient(colors: [.blue, .cyan, .blue], center: .center), style: StrokeStyle(lineWidth: 20, lineCap: .round))
+                        .frame(width: 150, height: 150)
+                        .rotationEffect(.degrees(-90))
+                    
+                    VStack {
+                        Text("\(viewModel.score)/\(viewModel.totalQuestions)")
+                            .font(.system(size: 30, weight: .bold, design: .rounded))
+                        Text("Correct")
+                            .font(.caption.bold())
+                            .foregroundColor(.secondary)
+                    }
+                }
+                
+                Text(viewModel.score == viewModel.totalQuestions ? "Perfect! You're a Pokémon Master!" : "Great job! Keep it up!")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                
+                Button {
+                    viewModel.restart()
+                } label: {
+                    Text("Try Again")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(Color.blue)
+                        .clipShape(Capsule())
+                }
             }
-            
-            Button("Play again") {
-                viewModel.restart()
-            }
-            .font(.headline)
-            .frame(maxWidth: .infinity)
-            .padding()
-            .background(Color.blue)
-            .foregroundColor(.white)
-            .clipShape(Capsule())
-            .padding(.horizontal)
+            .padding(40)
         }
         .padding()
     }

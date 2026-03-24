@@ -13,9 +13,18 @@ final class PokedexViewModel: ObservableObject {
     
     @Published private(set) var pokemons: [PokemonListItem] = []
     @Published var searchText: String = ""
+    @Published var selectedType: PokemonType? = nil
+    @Published var sortOption: SortOption = .id
+    @Published var onlyShowFavorites: Bool = false
+    
     @Published private(set) var isLoading: Bool = false
     @Published private(set) var isLoadingMore: Bool = false
     @Published private(set) var errorMessage: String?
+    
+    enum SortOption: String, CaseIterable {
+        case id = "ID"
+        case name = "Name"
+    }
     
     private let repository: PokemonRepositoryProtocol
     
@@ -88,24 +97,79 @@ final class PokedexViewModel: ObservableObject {
     
     // filtered list cho View
     var filteredPokemons: [PokemonListItem] {
+        var result = pokemons
+        
+        // Filter by text
         let text = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else {
-            return pokemons
+        if !text.isEmpty {
+            result = result.filter { item in
+                item.name.lowercased().contains(text.lowercased()) ||
+                String(format: "%03d", item.id).contains(text)
+            }
         }
-        return pokemons.filter { item in
-            item.name.lowercased().contains(text.lowercased()) ||
-            String(format: "%03d", item.id).contains(text)
+        
+        // Filter by type
+        if let selectedType = selectedType {
+            result = result.filter { $0.mainType?.lowercased() == selectedType.rawValue.lowercased() }
         }
+        
+        // Filter by favorites
+        if onlyShowFavorites {
+            result = result.filter { FavoritesManager.shared.isFavorite(id: $0.id) }
+        }
+        
+        // Sort
+        switch sortOption {
+        case .id:
+            result.sort { $0.id < $1.id }
+        case .name:
+            result.sort { $0.name < $1.name }
+        }
+        
+        return result
     }
     
     // MARK: - Private
     
     private func setupSearchBinding() {
-        // Có thể debounce searchText nếu muốn gọi API theo tên,
-        // hiện tại chỉ filter local nên không bắt buộc
         $searchText
+            .debounce(for: .milliseconds(500), scheduler: RunLoop.main)
             .removeDuplicates()
-            .sink { _ in }
+            .sink { [weak self] text in
+                guard let self = self, !text.isEmpty else { return }
+                
+                // If we don't have a local match, try to fetch it directly
+                let localMatch = self.pokemons.first { 
+                    $0.name.lowercased().contains(text.lowercased()) || 
+                    String($0.id).contains(text)
+                }
+                
+                if localMatch == nil {
+                    self.searchForPokemon(query: text)
+                }
+            }
             .store(in: &cancellables)
+    }
+    
+    private func searchForPokemon(query: String) {
+        let normalizedQuery = query.lowercased().trimmingCharacters(in: .whitespaces)
+        guard !normalizedQuery.isEmpty else { return }
+        
+        repository.getPokemonDetail(name: normalizedQuery) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if case .success(let detail) = result {
+                    let item = PokemonListItem(
+                        id: detail.id,
+                        name: detail.name,
+                        imageUrl: detail.imageUrl,
+                        mainType: detail.types.first
+                    )
+                    if !self.pokemons.contains(where: { $0.id == item.id }) {
+                        self.pokemons.append(item)
+                    }
+                }
+            }
+        }
     }
 }

@@ -7,21 +7,16 @@
 
 import Foundation
 
-struct PokemonStat: Identifiable, Equatable {
-    let id = UUID()
-    let name: String
-    let value: Int
-}
+// Moved to Model/PokemonDetail.swift
 
-struct PokemonDetail: Equatable {
+struct EvolutionNode: Identifiable, Equatable {
     let id: Int
     let name: String
     let imageUrl: URL?
-    let types: [String]
-    let height: Double   // mét
-    let weight: Double   // kg
-    let stats: [PokemonStat]
-    
-    let species: String?
-    let flavorText: String?
+}
+
+func synchronized<T>(_ lock: Any, closure: () -> T) -> T {
+    objc_sync_enter(lock)
+    defer { objc_sync_exit(lock) }
+    return closure()
 }

@@ -6,11 +6,14 @@
 //
 
 import SwiftUI
+import AVFoundation
 
 struct PokemonDetailView: View {
-    let basicInfo: PokemonListItem   // từ màn list truyền sang
-    
+    let basicInfo: PokemonListItem
     @StateObject private var viewModel: PokemonDetailViewModel
+    
+    @ObservedObject private var teamManager = TeamManager.shared
+    @State private var selectedMove: PokemonMove?
     
     init(basicInfo: PokemonListItem) {
         self.basicInfo = basicInfo
@@ -19,235 +22,383 @@ struct PokemonDetailView: View {
         )
     }
     
-    @State private var isFavorite: Bool = false
+    private var pokemonType: PokemonType {
+        PokemonType(rawValue: viewModel.detail?.types.first?.lowercased() ?? basicInfo.mainType?.lowercased() ?? "normal") ?? .normal
+    }
+    
+    private var isInTeam: Bool {
+        teamManager.isInTeam(id: basicInfo.id)
+    }
     
     var body: some View {
         ZStack {
-            Color(.systemGroupedBackground)
+            // Background mesh gradient
+            pokemonType.meshGradient
                 .ignoresSafeArea()
             
             if viewModel.isLoading && viewModel.detail == nil {
-                ProgressView("Loading \(basicInfo.displayName)…")
-            } else if let error = viewModel.errorMessage, viewModel.detail == nil {
-                VStack(spacing: 8) {
-                    Text("Có lỗi xảy ra")
-                        .font(.headline)
-                    Text(error)
-                        .font(.caption)
-                        .multilineTextAlignment(.center)
-                    Button("Thử lại") {
-                        viewModel.load()
-                    }
-                    .padding(.top, 8)
-                }
-                .padding()
+                ProgressView()
+                    .scaleEffect(1.5)
             } else if let detail = viewModel.detail {
-                ScrollView {
-                    VStack(spacing: 0) {
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 24) {
                         heroSection(detail: detail)
-                            .padding(.bottom, 30)
                         
-                        infoCard(detail: detail)
-                            .padding(.horizontal)
-                            .padding(.bottom, 40)
+                        if isInTeam {
+                            Text("COMMITTED TO SQUAD")
+                                .font(.caption.bold())
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 4)
+                                .background(Color.blue.opacity(0.6))
+                                .clipShape(Capsule())
+                                .transition(.scale.combined(with: .opacity))
+                        }
+                        
+                        VStack(spacing: 24) {
+                            aboutSection(detail: detail)
+                            statsSection(detail: detail)
+                            movesSection(detail: detail)
+                            locationsSection(detail: detail)
+                            evolutionSection
+                        }
+                        .padding(.horizontal)
+                        .padding(.bottom, 40)
                     }
                 }
-            } else {
-                // fallback (không nên xảy ra)
-                Text(basicInfo.displayName)
             }
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                Text(viewModel.detail?.name ?? basicInfo.displayName)
-                    .font(.headline)
+            ToolbarItem(placement: .topBarTrailing) {
+                HStack {
+                    Button {
+                        HapticManager.shared.impact(style: .medium)
+                        if isInTeam {
+                            teamManager.removeFromTeam(id: basicInfo.id)
+                        } else {
+                            _ = teamManager.addToTeam(id: basicInfo.id)
+                        }
+                    } label: {
+                        Image(systemName: isInTeam ? "person.badge.minus.fill" : "person.badge.plus")
+                            .foregroundColor(isInTeam ? .blue : .primary)
+                    }
+                    
+                    Button {
+                        HapticManager.shared.notification(type: .success)
+                        viewModel.toggleFavorite()
+                    } label: {
+                        Image(systemName: viewModel.isFavorite ? "heart.fill" : "heart")
+                            .foregroundColor(viewModel.isFavorite ? .red : .primary)
+                    }
+                }
             }
         }
         .onAppear {
             viewModel.load()
         }
+        .sheet(item: $selectedMove) { move in
+            MoveDetailView(moveName: move.apiName)
+        }
     }
     
-    // MARK: - UI pieces
+    // MARK: - UI Sections
     
     private func heroSection(detail: PokemonDetail) -> some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    color(forType: detail.types.first ?? basicInfo.mainType).opacity(0.9),
-                    color(forType: detail.types.first ?? basicInfo.mainType).opacity(0.5)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .frame(height: 300)
-            .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
-            .shadow(radius: 6, x: 0, y: 4)
-            .padding(.horizontal)
-            .padding(.top)
-            
-            VStack(spacing: 8) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(String(format: "#%03d", detail.id))
-                            .font(.caption)
-                            .foregroundColor(.white.opacity(0.8))
-                        
-                        Text(detail.name)
-                            .font(.largeTitle.bold())
-                            .foregroundColor(.white)
-                        
-                        HStack(spacing: 6) {
-                            ForEach(detail.types, id: \.self) { type in
-                                Text(type)
-                                    .font(.subheadline.weight(.semibold))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(Color.white.opacity(0.25))
-                                    .clipShape(Capsule())
-                                    .foregroundColor(.white)
-                            }
-                        }
-                    }
-                    Spacer()
-                    
-                    Button {
-                        isFavorite.toggle()
-                        // TODO: lưu vào local sau
-                    } label: {
-                        Image(systemName: isFavorite ? "star.fill" : "star")
-                            .font(.title2)
-                            .foregroundColor(.yellow)
-                            .padding(8)
-                            .background(Color.white.opacity(0.2))
-                            .clipShape(Circle())
-                    }
-                }
-                .padding(.horizontal, 40)
+        VStack(spacing: 0) {
+            ZStack {
+                // Decorative PokeBall
+                Image(systemName: "circle.circle")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 250, height: 250)
+                    .foregroundColor(.white.opacity(0.2))
+                    .rotationEffect(.degrees(-20))
+                    .offset(x: 80, y: -40)
                 
                 AsyncImage(url: detail.imageUrl ?? basicInfo.imageUrl) { phase in
-                    switch phase {
-                    case .empty:
-                        ProgressView()
-                            .frame(width: 160, height: 160)
-                    case .success(let image):
+                    if let image = phase.image {
                         image
                             .resizable()
                             .scaledToFit()
-                            .frame(width: 160, height: 160)
-                    case .failure:
-                        Image(systemName: "questionmark.circle")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 120, height: 120)
-                            .foregroundColor(.white.opacity(0.8))
-                    @unknown default:
-                        EmptyView()
+                            .frame(width: 240, height: 240)
+                            .shadow(color: .black.opacity(0.3), radius: 10, x: 0, y: 10)
+                    } else {
+                        ProgressView()
+                            .frame(width: 240, height: 240)
                     }
                 }
-                .offset(y: 20)
+            }
+            .frame(height: 280)
+            
+            VStack(spacing: 12) {
+                Text(String(format: "#%03d", detail.id))
+                    .font(.system(.subheadline, design: .monospaced))
+                    .fontWeight(.bold)
+                    .foregroundColor(.secondary)
+                
+                HStack {
+                    Text(detail.name)
+                        .font(.system(size: 40, weight: .black, design: .rounded))
+                    
+                    Button {
+                        playCry(id: detail.id)
+                    } label: {
+                        Image(systemName: "speaker.wave.2.bubble.left.fill")
+                            .font(.title2)
+                            .foregroundColor(pokemonType.color)
+                    }
+                }
+                
+                HStack(spacing: 12) {
+                    ForEach(detail.types, id: \.self) { type in
+                        let typeObj = PokemonType(rawValue: type.lowercased()) ?? .normal
+                        Text(type.capitalized)
+                            .font(.subheadline.bold())
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 6)
+                            .background(typeObj.color)
+                            .clipShape(Capsule())
+                    }
+                }
             }
         }
     }
     
-    private func infoCard(detail: PokemonDetail) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
-            // About
-            VStack(alignment: .leading, spacing: 8) {
+    private func aboutSection(detail: PokemonDetail) -> some View {
+        GlassmorphicView {
+            VStack(alignment: .leading, spacing: 16) {
                 Text("About")
-                    .font(.title3.bold())
+                    .font(.title2.bold())
+                
+                if let flavor = detail.flavorText {
+                    Text(flavor)
+                        .font(.body)
+                        .foregroundColor(.secondary)
+                        .lineSpacing(4)
+                }
                 
                 HStack {
-                    VStack(alignment: .leading) {
-                        Text("Species")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        Text(detail.species ?? "–")
-                            .font(.subheadline)
-                    }
+                    infoItem(title: "Weight", value: String(format: "%.1f kg", detail.weight), icon: "scalemass.fill")
                     Spacer()
-                    VStack(alignment: .leading) {
-                        Text("Height")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        Text(String(format: "%.1f m", detail.height))
-                            .font(.subheadline)
-                    }
+                    infoItem(title: "Height", value: String(format: "%.1f m", detail.height), icon: "ruler.fill")
                     Spacer()
-                    VStack(alignment: .leading) {
-                        Text("Weight")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        Text(String(format: "%.1f kg", detail.weight))
-                            .font(.subheadline)
+                    infoItem(title: "Species", value: detail.species ?? "-", icon: "leaf.fill")
+                }
+                .padding(.top, 8)
+            }
+            .padding(20)
+        }
+    }
+    
+    private func infoItem(title: String, value: String, icon: String) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.caption)
+                Text(title)
+                    .font(.caption.bold())
+            }
+            .foregroundColor(.secondary)
+            
+            Text(value)
+                .font(.subheadline.bold())
+        }
+    }
+    
+    private func statsSection(detail: PokemonDetail) -> some View {
+        GlassmorphicView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Base Stats")
+                    .font(.title2.bold())
+                
+                VStack(spacing: 12) {
+                    ForEach(detail.stats) { stat in
+                        HStack {
+                            Text(stat.name)
+                                .font(.caption.bold())
+                                .foregroundColor(.secondary)
+                                .frame(width: 80, alignment: .leading)
+                            
+                            Text("\(stat.value)")
+                                .font(.caption.bold())
+                                .frame(width: 35, alignment: .trailing)
+                            
+                            GeometryReader { geo in
+                                let normalized = CGFloat(min(Double(stat.value) / 150.0, 1.0))
+                                RoundedRectangle(cornerRadius: 10)
+                                    .fill(pokemonType.color.opacity(0.3))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .fill(pokemonType.color)
+                                            .frame(width: geo.size.width * normalized),
+                                        alignment: .leading
+                                    )
+                            }
+                            .frame(height: 8)
+                        }
                     }
                 }
             }
-            
-            // Description
-            if let flavor = detail.flavorText {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Description")
-                        .font(.title3.bold())
-                    
-                    Text(flavor)
+            .padding(20)
+        }
+    }
+    
+    private func movesSection(detail: PokemonDetail) -> some View {
+        GlassmorphicView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text("Move Set")
+                        .font(.title2.bold())
+                    Spacer()
+                    Text("Level Up")
+                        .font(.caption.bold())
+                        .foregroundColor(.secondary)
+                }
+                
+                VStack(spacing: 12) {
+                    ForEach(detail.moves) { move in
+                        Button {
+                            HapticManager.shared.impact(style: .light)
+                            selectedMove = move
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(move.name)
+                                        .font(.subheadline.bold())
+                                    if let level = move.level {
+                                        Text("Learned at Level \(level)")
+                                            .font(.caption2)
+                                            .foregroundColor(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                Image(systemName: "info.circle")
+                                    .foregroundColor(pokemonType.color)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        .buttonStyle(.plain)
+                        
+                        if move.id != detail.moves.last?.id {
+                            Divider()
+                        }
+                    }
+                }
+            }
+            .padding(20)
+        }
+    }
+    
+    private func locationsSection(detail: PokemonDetail) -> some View {
+        GlassmorphicView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text("Habitat & Locations")
+                        .font(.title2.bold())
+                    Spacer()
+                    Image(systemName: "map.fill")
+                        .foregroundColor(pokemonType.color)
+                }
+                
+                if detail.encounters.isEmpty {
+                    Text("This Pokemon is exceptionally rare and cannot be found in the wild.")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            
-            // Stats
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Base Stats")
-                    .font(.title3.bold())
-                
-                ForEach(detail.stats) { stat in
-                    HStack {
-                        Text(stat.name)
-                            .font(.caption)
-                            .frame(width: 100, alignment: .leading)
-                        
-                        Text(String(format: "%3d", stat.value))
-                            .font(.caption)
-                            .frame(width: 32, alignment: .trailing)
-                        
-                        GeometryReader { geo in
-                            let maxWidth = geo.size.width
-                            let normalized = min(Double(stat.value) / 120.0, 1.0)
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(color(forType: detail.types.first ?? basicInfo.mainType).opacity(0.8))
-                                .frame(width: maxWidth * normalized, height: 8)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 8)
-                                        .fill(Color.gray.opacity(0.15))
-                                )
+                        .italic()
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(detail.encounters) { encounter in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(encounter.locationName)
+                                    .font(.subheadline.bold())
+                                
+                                HStack {
+                                    Label("\(encounter.chance)%", systemImage: "percent")
+                                    Spacer()
+                                    Text(encounter.versions.joined(separator: ", "))
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                                .font(.caption2)
+                            }
+                            .padding(.vertical, 4)
+                            
+                            if encounter.id != detail.encounters.last?.id {
+                                Divider()
+                            }
                         }
-                        .frame(height: 10)
                     }
                 }
             }
+            .padding(20)
         }
-        .padding(20)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(radius: 6, x: 0, y: 4)
+    }
+    
+    private var evolutionSection: some View {
+        Group {
+            if !viewModel.evolutionChain.isEmpty {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Evolution Chain")
+                        .font(.title2.bold())
+                    
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 20) {
+                            ForEach(Array(viewModel.evolutionChain.enumerated()), id: \.element.id) { index, node in
+                                if index > 0 {
+                                    Image(systemName: "chevron.right")
+                                        .foregroundColor(.secondary)
+                                }
+                                
+                                NavigationLink(destination: PokemonDetailView(basicInfo: PokemonListItem(id: node.id, name: node.name.lowercased(), imageUrl: node.imageUrl, mainType: nil))) {
+                                    VStack {
+                                        AsyncImage(url: node.imageUrl) { img in
+                                            img.resizable().scaledToFit()
+                                        } placeholder: {
+                                            ProgressView()
+                                        }
+                                        .frame(width: 80, height: 80)
+                                        .background(Color.white.opacity(0.2))
+                                        .clipShape(Circle())
+                                        
+                                        Text(node.name)
+                                            .font(.caption.bold())
+                                            .foregroundColor(.primary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 8)
+                    }
+                }
+                .padding(20)
+                .background(GlassmorphicView(cornerRadius: 24, fill: .clear, content: { EmptyView() }))
+            }
+        }
+    }
+    
+    private func playCry(id: Int) {
+        let urlString = "https://raw.githubusercontent.com/PokeAPI/cries/main/cries/pokemon/latest/\(id).ogg"
+        guard let url = URL(string: urlString) else { return }
+        
+        // Note: .ogg might need specialized player or AVPlayer with right config on modern iOS
+        // For standard iOS, we might need to use the .mp3 version if available or a converter
+        // Latest PokeAPI provides .ogg. We'll use AVPlayer which supports many formats.
+        let player = AVPlayer(url: url)
+        player.play()
     }
 }
 
-// Preview mock
-struct PokemonDetailView_Previews: PreviewProvider {
-    static var previews: some View {
-        let basic = PokemonListItem(
-            id: 1,
-            name: "bulbasaur",
-            imageUrl: URL(string: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/1.png"),
-            mainType: "grass"
-        )
-        NavigationStack {
-            PokemonDetailView(basicInfo: basic)
-        }
+#Preview {
+    let basic = PokemonListItem(
+        id: 1,
+        name: "bulbasaur",
+        imageUrl: URL(string: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/1.png"),
+        mainType: "grass"
+    )
+    NavigationStack {
+        PokemonDetailView(basicInfo: basic)
     }
 }
